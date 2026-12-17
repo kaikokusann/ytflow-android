@@ -1,20 +1,29 @@
 {
-  "manifest_version": 2,
+  "manifest_version": 3,
   "name": "YouTube Chat Cleaner",
-  "version": "0.6.12.1",
+  "version": "0.7.0.1",
   "description": "Hide user names and avatars in YouTube live chat.",
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "youtube-chat-cleaner@local"
-    }
-  },
   "permissions": [
-    "storage",
+    "storage"
+  ],
+  "host_permissions": [
     "*://www.youtube.com/*",
     "*://m.youtube.com/*"
   ],
-  "browser_action": {
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
     "default_title": "YouTube Chat Cleaner",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    },
     "default_popup": "popup.html"
   },
   "content_scripts": [
@@ -32,5 +41,10 @@
       ],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "youtube-chat-cleaner@local"
+    }
+  }
 }

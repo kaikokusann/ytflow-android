@@ -261,6 +261,11 @@
       url.searchParams.delete(param);
       changed = true;
     }
+    if (changed && isWatchLikePage() && url.searchParams.get('app') === 'desktop' &&
+        url.searchParams.get('persist_app') === '0') {
+      url.searchParams.delete('app');
+      url.searchParams.delete('persist_app');
+    }
     if (changed) history.replaceState(history.state, document.title, url.toString());
     return changed;
   }

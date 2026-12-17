@@ -154,3 +154,18 @@
   min-width: 0 !important;
   width: 100% !important;
 }
+
+/* 狭い幅では参加制限の案内ボタンを次の段へ送る。 */
+@media (max-width: 260px) {
+  :root.ytcc-enabled yt-live-chat-restricted-participation-renderer #explanation {
+    flex-wrap: wrap !important;
+  }
+
+  :root.ytcc-enabled yt-live-chat-restricted-participation-renderer #body {
+    min-width: calc(100% - 40px) !important;
+  }
+
+  :root.ytcc-enabled yt-live-chat-restricted-participation-renderer #picker-buttons {
+    margin-left: 40px !important;
+  }
+}

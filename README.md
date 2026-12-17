@@ -15,13 +15,15 @@ A. 本アプリは、Android OS 内蔵の標準ブラウザエンジン（WebVie
 
 ## ビルドとインストール方法
 
-本プロジェクトは Android Studio を使用してビルドできます。
+Android 13以上のarm64端末に対応しています。ビルドにはJDK 21、Android SDK Platform 37.2、Build Tools 37.0.0を使用します。Android StudioのSDK Managerか、既存のAndroid SDKの `sdkmanager "platforms;android-37.2" "build-tools;37.0.0"` で導入できます。ターミナルでは `ANDROID_HOME` または `local.properties` の `sdk.dir` でSDKの場所を指定してください。
 
 ```bash
 git clone https://github.com/kaikokusann/ytflow-android.git
 cd ytflow-android
 ./gradlew installDebug
 ```
+
+Gradle Wrapperは9.9.4、Android Gradle Pluginは9.5.3、Kotlinは2.5.0です。GeckoViewと各拡張のバージョンは「アプリの設定」の一番下で確認できます。[内蔵拡張の更新と検証](docs/内蔵拡張の更新.md)に取り込み元とテスト手順を記載しています。
 
 ## サードパーティライセンスについて
 

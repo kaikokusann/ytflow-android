@@ -1,18 +1,20 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 android {
     namespace = "dev.ytchatplayer.app"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "dev.ytchatplayer.app"
         minSdk = 33
-        targetSdk = 36
-        versionCode = 8
-        versionName = "1.1.0"
+        targetSdk = 37
+        versionCode = 9
+        versionName = "1.1.1"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -35,10 +37,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     androidResources {
         ignoreAssetsPattern = ""
     }
@@ -46,5 +44,5 @@ android {
 
 dependencies {
     implementation("com.google.android.material:material:1.14.0")
-    implementation("org.mozilla.geckoview:geckoview:151.0.20260608154138")
+    implementation("org.mozilla.geckoview:geckoview:162.0.20261214154921")
 }

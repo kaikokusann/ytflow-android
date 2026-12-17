@@ -6,7 +6,7 @@ const DEFAULTS = {
   hideName: true,
   compact: true,
   alignRight: false,
-  chatWidthPercent: 40
+  chatWidthPercent: 100
 };
 
 const form = document.querySelector('form');

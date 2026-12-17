@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const router = readFileSync(new URL('../app/src/main/assets/extensions/youtube_router/router.js', import.meta.url), 'utf8');
+const dvr = readFileSync(new URL('../app/src/main/assets/extensions/dvr_chan/dvr-chan-page.js', import.meta.url), 'utf8');
 const activity = readFileSync(new URL('../app/src/main/java/dev/ytchatplayer/app/MainActivity.kt', import.meta.url), 'utf8');
 const settings = activity.match(/private fun normalChatSettingsScript\(\): String \{[\s\S]*?return """([\s\S]*?)"""\.trimIndent\(\)/)?.[1];
 assert.ok(settings, 'The chat-session settings script must exist');
@@ -43,7 +44,7 @@ await page.addInitScript(() => {
 });
 
 try {
-  await page.goto('https://www.youtube.com/watch?v=fixture&ytcc_app_ycc=0&ytcc_app_lcf=1&ytcc_app_dvr=0&ytcc_app_fsassist=1');
+  await page.goto('https://www.youtube.com/watch?v=fixture&t=630s&app=desktop&persist_app=0&ytcc_app_ycc=0&ytcc_app_lcf=1&ytcc_app_dvr=0&ytcc_app_fsassist=1');
   const flags = await page.evaluate(() => ({
     query: location.search,
     ycc: localStorage.getItem('ytcc-app-ycc-enabled'),
@@ -51,7 +52,7 @@ try {
     dvr: localStorage.getItem('ytcc-app-dvr-enabled'),
     closed: document.documentElement.classList.contains('ytcc-chat-closed'),
   }));
-  assert.deepEqual(flags, { query: '?v=fixture', ycc: '0', lcf: '1', dvr: '0', closed: false });
+  assert.deepEqual(flags, { query: '?v=fixture&t=630s', ycc: '0', lcf: '1', dvr: '0', closed: false });
   await page.locator('#close-chat').click();
   await page.locator('#open-chat').click();
   await page.locator('.ytp-fullscreen-button').click();
@@ -100,8 +101,19 @@ try {
     chatOnly: new URLSearchParams(location.hash.slice(1)).get('ytcc_app_chat_only'),
   }));
   assert.deepEqual(chat, { font: '140', interval: '50', name: '0', photo: '1', videoWidth: '1px', videoLeft: '-10000px', updates: 1, chatOnly: '1' });
+
+  await page.addScriptTag({ content: dvr });
+  const playback = await page.evaluate(() => {
+    const details = { isLive: true, isLiveDvrEnabled: false };
+    window.ytInitialPlayerResponse = { videoDetails: { ...details } };
+    const parse = isLive => JSON.parse(JSON.stringify({
+      playerResponse: { videoDetails: { ...details, isLive } },
+    })).playerResponse.videoDetails.isLiveDvrEnabled;
+    return { initial: window.ytInitialPlayerResponse.videoDetails.isLiveDvrEnabled, live: parse(true), vod: parse(false) };
+  });
+  assert.deepEqual(playback, { initial: true, live: true, vod: false });
   assert.deepEqual(errors, []);
-  console.log('PASS: retired helpers stay inactive; routing, PiP, and chat settings remain functional');
+  console.log('PASS: retired helpers stay inactive; routing, PiP, chat settings, and DVR responses verified');
 } finally {
   await browser.close();
 }

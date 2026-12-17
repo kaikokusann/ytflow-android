@@ -675,12 +675,16 @@ class MainActivity : AppCompatActivity() {
             "LiveChat Flusher" to "live_chat_flusher",
             "YT Chat Cleaner" to "youtube_chat_cleaner",
             "DVR-chan" to "dvr_chan",
+            "YouTube Mode Router" to "youtube_router",
         ).map { (name, folder) ->
             val manifest = assets.open("extensions/$folder/manifest.json").bufferedReader().use { it.readText() }
             "$name  ${org.json.JSONObject(manifest).getString("version")}"
         }
         content.addView(settingTextColumn(context, "バージョン情報",
-            (listOf("YTFlow  ${packageInfo.versionName} (${packageInfo.longVersionCode})") + extensionVersions).joinToString("\n"),
+            (listOf(
+                "YTFlow  ${packageInfo.versionName} (${packageInfo.longVersionCode})",
+                "GeckoView  ${org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION}",
+            ) + extensionVersions).joinToString("\n"),
         ).apply { setPadding(0, dp(24), 0, dp(8)) })
     }
 
@@ -1141,6 +1145,7 @@ class MainActivity : AppCompatActivity() {
                 return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT)
             }
         }
+        var correctingVideoHost = false
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
                 if (shouldRememberSurfaceUrl(surface, url)) updateSurfaceUrl(surface, url)
@@ -1156,6 +1161,7 @@ class MainActivity : AppCompatActivity() {
             }
  
             override fun onPageStop(session: GeckoSession, success: Boolean) {
+                if (success) correctingVideoHost = false
                 if (surface != activeSurface) return
                 if (!success && android.os.SystemClock.uptimeMillis() < suppressFailedPageStopUntil) {
                     status.text = "再読み込み中"
@@ -1306,6 +1312,7 @@ class MainActivity : AppCompatActivity() {
                 val normalized = normalizeYouTubeUrl(url)
                 val targetSurface = surfaceForUrl(normalized)
                 val desiredMode = browserModeFor(normalized)
+                if (request.hasUserGesture) correctingVideoHost = false
 
                 if (surface == BrowserSurface.MOBILE && targetSurface == BrowserSurface.VIDEO) {
                     runOnUiThread { openVideoFromMobile(normalized) }
@@ -1339,6 +1346,14 @@ class MainActivity : AppCompatActivity() {
                 }
  
                 if (normalized != url) {
+                    // Do not keep reissuing the same navigation if YouTube insists on the mobile host.
+                    if (surface == BrowserSurface.VIDEO && request.isRedirect) {
+                        if (correctingVideoHost) {
+                            suppressFailedPageStopUntil = 0
+                            return GeckoResult.fromValue(AllowOrDeny.DENY)
+                        }
+                        correctingVideoHost = true
+                    }
                     runOnUiThread {
                         applyBrowserMode(surface, desiredMode)
                         updateSurfaceUrl(surface, normalized)
@@ -1347,7 +1362,9 @@ class MainActivity : AppCompatActivity() {
                             status.text = "リダイレクト中"
                         }
                         suppressFailedPageStopUntil = android.os.SystemClock.uptimeMillis() + 2500
-                        geckoView.postDelayed({ loadUrlInto(surface, normalized) }, 80)
+                        geckoView.postDelayed({
+                            if (session === sessionFor(surface)) loadUrlInto(surface, normalized)
+                        }, 80)
                     }
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
@@ -2303,12 +2320,20 @@ class MainActivity : AppCompatActivity() {
     private fun withAppFlags(rawUrl: String): String {
         val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return rawUrl
         if (uri.host?.lowercase() !in YOUTUBE_HOSTS) return rawUrl
+        val desktopVideo = surfaceForUrl(rawUrl) == BrowserSurface.VIDEO
         val builder = uri.buildUpon().clearQuery()
         for (key in uri.queryParameterNames) {
             if (key.startsWith("ytcc_app_")) continue
+            if (desktopVideo && (key == "app" || key == "persist_app")) continue
             for (value in uri.getQueryParameters(key)) {
                 builder.appendQueryParameter(key, value)
             }
+        }
+        // The desktop user agent alone can still redirect /watch to m.youtube.com.
+        // Keep the mobile browsing session independent of this video request.
+        if (desktopVideo) {
+            builder.appendQueryParameter("app", "desktop")
+            builder.appendQueryParameter("persist_app", "0")
         }
         val flaggedUri = builder
             .appendQueryParameter("ytcc_app_ycc", if (youtubeChatCleanerEnabled) "1" else "0")

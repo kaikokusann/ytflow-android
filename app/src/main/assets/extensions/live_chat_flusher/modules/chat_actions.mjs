@@ -3,6 +3,7 @@ import { fetchInnerTube } from './innertube.mjs';
 import { formatMilliseconds, sleep } from './utils.mjs';
 
 const MIN_SLEEP_MS = 250;
+const MAX_ATTEMPTS = 10;
 
 export class ReplayActionBuffer {
 	/** @type {Map<number, Set<LiveChat.LiveChatItemAction>>} */
@@ -89,6 +90,11 @@ export class ReplayActionBuffer {
  * @prop {number} offset
  */
 
+/** @type {() => void} */
+const giveUp = () => logger.error(`Giving up after ${MAX_ATTEMPTS} attempts without a continuation token.`);
+/** @type {(attempts: number) => void} */
+const warnRetrying = attempts => logger.warn(`The response contains no continuation token. Attempts: ${attempts}/${MAX_ATTEMPTS}.`);
+
 /**
  * Generates the replay chat actions from the response of InnerTube API.
  * @param {AbortSignal} signal signal for aborting fetching
@@ -109,13 +115,20 @@ export async function* getReplayChatActionsAsyncIterable(signal, initialContinua
 	/** @type { { actions: LiveChat.ReplayChatItemAction[] } } */
 	let contents = { actions: [] };
 
+	const initialOffset = options.offset ?? 0;
+	let startingAtOffset = initialOffset > 0;
 	/** @type {SeekInfo | undefined} */
-	let seekInfo = typeof options.offset === 'number' && options.offset > 0 ? { offset: options.offset } : undefined;
-	let controller = new AbortController();
+	let seekInfo = startingAtOffset ? { offset: initialOffset } : undefined;
+	let aborter = new AbortController();
+	/** @type {(ms: number) => Promise<void>} */
+	const resetAborterAndSleep = ms => {
+		aborter = new AbortController();
+		return sleep(ms, { signal: aborter.signal });
+	};
 	signal.addEventListener(`ytlcf-seek:${nonce}`, e => {
 		seekInfo = /** @type {SeekInfo} */ (e.detail);
 		logger.debug(`Reference offset was set to ${formatMilliseconds(seekInfo.offset)}`);
-		controller.abort();
+		aborter.abort();
 	});
 	let playbackRate = 1;
 	signal.addEventListener(`ytlcf-ratechange:${nonce}`, e => {
@@ -125,6 +138,7 @@ export async function* getReplayChatActionsAsyncIterable(signal, initialContinua
 
 	let prev = body.continuation;
 	let prevOffset = 0;
+	let attempts = 0;
 	while (!signal.aborted && prev) {
 		let i = 0;
 		while (continuations.has(prev) && ++i < continuations.size) {
@@ -134,37 +148,62 @@ export async function* getReplayChatActionsAsyncIterable(signal, initialContinua
 		}
 		contents = await getContentsAsync(url, body, options);
 		let sleepMs = MIN_SLEEP_MS;
+		// Don't emit the beginning of the archive while looking up the initial seek token.
+		if (!startingAtOffset && contents.actions) yield contents.actions;
 		if (seekInfo) {
-			body = getContinuation(contents, true, seekInfo.offset);
+			const next = getContinuation(contents, true, seekInfo.offset);
+			if (!next) {
+				if (++attempts > MAX_ATTEMPTS) return giveUp();
+				warnRetrying(attempts);
+				await resetAborterAndSleep(MIN_SLEEP_MS);
+				continue;
+			}
+			attempts = 0;
+			body = next;
 			prevOffset = seekInfo.offset;
 			seekInfo = undefined;
+			startingAtOffset = false;
 			prev = body.continuation;
 			continue;
-		}
-		if (contents.actions) yield contents.actions;
-		body = getContinuation(contents, true);
-		if (prev !== initialContinuation) continuations.set(prev, body.continuation);
-		const offset = Number.parseInt(contents.actions?.at(-1)?.replayChatItemAction.videoOffsetTimeMsec || '-1', 10);
-		if (offset >= prevOffset) {
-			let offsetDiff = offset - prevOffset;
-			if (video) {
-				const shiftSec = Number.parseFloat(video.getAttribute('data-shift-sec') || '0');
-				offsetDiff = offset - (video.currentTime - shiftSec) * 1e3;
-			}
-			sleepMs = Math.max(MIN_SLEEP_MS, (offsetDiff / playbackRate - MIN_SLEEP_MS) | 0);
-			prevOffset = offset;
-			logger.debug(
-				`Fetched ${contents.actions?.length || 'no'} chat actions up to ${formatMilliseconds(offset)}.`,
-				`Next request will be sent ${(sleepMs * 1e-3).toFixed(3)} sec after.`
-			);
 		} else {
-			sleepMs = Infinity;
-			continuations.clear();
-			logger.debug(`Fetched ${contents.actions?.length || 'no'} chat actions.`);
+			const next = getContinuation(contents, true);
+			if (!next) {
+				if (++attempts > MAX_ATTEMPTS) return giveUp();
+				warnRetrying(attempts);
+				await resetAborterAndSleep(1000);
+				continue;
+			}
+			attempts = 0;
+			body = next;
+			if (prev !== initialContinuation) continuations.set(prev, body.continuation);
+			const offset = Number.parseInt(contents.actions?.at(-1)?.replayChatItemAction.videoOffsetTimeMsec || '-1', 10);
+			const countPhrase = (len => {
+				switch (len) {
+					case 0: return 'no chat actions';
+					case 1: return 'a chat action';
+					default: return `${len} chat actions`;
+				}
+			})(contents.actions?.length ?? 0);
+			if (offset >= prevOffset) {
+				let offsetDiff = offset - prevOffset;
+				if (video) {
+					const shiftSec = Number.parseFloat(video.getAttribute('data-shift-sec') || '0');
+					offsetDiff = offset - (video.currentTime - shiftSec) * 1e3;
+				}
+				sleepMs = Math.max(MIN_SLEEP_MS, (offsetDiff / playbackRate - MIN_SLEEP_MS) | 0);
+				prevOffset = offset;
+				logger.debug(
+					`Fetched ${countPhrase} up to ${formatMilliseconds(offset)}.`,
+					`Next request will be sent ${(sleepMs * 1e-3).toFixed(3)} sec after.`
+				);
+			} else {
+				sleepMs = Infinity;
+				continuations.clear();
+				logger.debug(`Fetched ${countPhrase}.`);
+			}
 		}
 		prev = body.continuation;
-		controller = new AbortController();
-		await sleep(sleepMs, { signal: controller.signal });
+		await resetAborterAndSleep(sleepMs);
 	}
 }
 
@@ -181,13 +220,22 @@ export async function* getLiveChatActionsAsyncIterable(signal, initialContinuati
 
 	/** @type {ContinuationTokenContainer} */
 	let body = { continuation: initialContinuation };
-	/** @type { { actions: LiveChat.LiveChatItemAction[] } } */
+	/** @type { { actions?: LiveChat.LiveChatItemAction[] } } */
 	let contents = { actions: [] };
+	let attempts = 0;
 	while (!signal.aborted && body.continuation) {
 		contents = await getContentsAsync(url, body, options);
 		yield contents.actions || [];
-		body = getContinuation(contents, false);
-		await sleep(MIN_SLEEP_MS);
+		const next = getContinuation(contents, false);
+		if (!next) {
+			if (++attempts > MAX_ATTEMPTS) return giveUp();
+			warnRetrying(attempts);
+			await sleep(1000);
+		} else {
+			attempts = 0;
+			body = next;
+			await sleep(MIN_SLEEP_MS);
+		}
 	}
 }
 
@@ -201,7 +249,7 @@ export async function* getLiveChatActionsAsyncIterable(signal, initialContinuati
 async function getContentsAsync(url, body, options = {}) {
 	try {
 		const json = await fetchInnerTube(url, body, { auth: options.auth ?? true });
-		return json.continuationContents?.liveChatContinuation;
+		return json.continuationContents?.liveChatContinuation || {};
 	} catch (cause) {
 		logger.error('Failed to fetch continuation contents.\nCaused by:', cause);
 		const c = {
@@ -217,10 +265,11 @@ async function getContentsAsync(url, body, options = {}) {
  * @param {any} contents livechat contents object
  * @param {boolean} isReplay if is replay
  * @param {number} [offset] player offset (milliseconds)
- * @returns { ContinuationTokenContainer & { currentPlayerState?: { playerOffsetMs: string } } } continuation token
+ * @returns { ContinuationTokenContainer & { currentPlayerState?: { playerOffsetMs: string } } | undefined } continuation token
  */
 function getContinuation(contents, isReplay, offset) {
 	const c = contents?.continuations?.at(offset ? -1 : 0);
+	if (!c) return undefined;
 	if ('playerSeekContinuationData' in c) {
 		return {
 			continuation: c?.playerSeekContinuationData?.continuation,
