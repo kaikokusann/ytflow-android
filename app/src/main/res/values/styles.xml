@@ -18,7 +18,9 @@
         <item name="colorOutline">@color/settings_card_stroke</item>
         <item name="colorOutlineVariant">@color/settings_card_stroke</item>
         <item name="android:windowBackground">@color/settings_sheet_background</item>
-        <item name="android:navigationBarColor">@color/settings_sheet_background</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarDividerColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:statusBarColor">@color/settings_sheet_background</item>
         <item name="android:windowSplashScreenBackground">#0F0F0F</item>
         <item name="android:windowSplashScreenIconBackgroundColor">#0F0F0F</item>
@@ -28,6 +30,8 @@
     <style name="YTFlowSettingsBottomSheetDialog" parent="Theme.Material3.DayNight.BottomSheetDialog">
         <item name="enableEdgeToEdge">true</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarDividerColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
         <item name="android:windowLightNavigationBar">?attr/isLightTheme</item>
         <item name="elevationOverlayEnabled">false</item>
@@ -52,6 +56,9 @@
     <style name="YTFlowExtensionSettingsDialog" parent="Theme.Material3.DayNight.Dialog">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarDividerColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
         <item name="colorPrimary">@color/settings_accent</item>
         <item name="colorSurface">@color/settings_sheet_background</item>
         <item name="colorOnSurface">@color/settings_text_primary</item>
